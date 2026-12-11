@@ -4,8 +4,11 @@
 Usage:
     python check_prose.py FILE [--genre academic-en|academic-zh|patent|report|technical|letter|essay]
 
-Reads .md / .txt / .tex, and .docx when python-docx is installed. Every hit is a place to
-inspect, not proof of AI authorship; judge each one in context. Exit code is always 0.
+Reads .md / .txt / .tex, and .docx when python-docx is installed. For .tex, comments, math,
+tables and label/ref arguments are blanked before checking (line numbers are kept), and
+LaTeX caption{...} text is checked as a caption. Phrase and pattern checks run on whole paragraphs,
+so a phrase broken across source lines is still found. Every hit is a place to inspect, not
+proof of AI authorship or of bad writing; judge each one in context. Exit code is always 0.
 Hits are grouped as: 内容 (unsupported claims, sycophancy, residue), 结构 (headings, sections,
 list and dimension skeletons), AI 痕迹 (patterns measured or widely documented as over-used by
 models), 文体 (genre rules), 排版 (punctuation and typesetting), 可读性 (not AI evidence).
@@ -100,6 +103,21 @@ TECH_EN = ["blazing fast", "blazing-fast", "powerful", "out of the box", "contri
 ACAD_EN = ["a novel", "towards", "unlocking", "extensive experiments", "state-of-the-art", "paving the way",
            "superiority", "comprehensive experiments"]
 ACAD_ZH = ["新颖的", "大量实验表明", "充分证明", "优越性", "提供了新思路", "具有重要的理论意义和应用价值"]
+# 防御性措辞：只提示，按 editing.md 8.6 问"删去后读者会误解哪条结论"再决定
+DEFENSIVE_EN = [
+    r"\bwe do not (?:claim|argue|suggest|imply)\b",
+    r"\b(?:merely|only|just) (?:a |an )?(?:preliminary|initial|first|small) (?:step|attempt|study|exploration|proof of concept)\b",
+    r"\bfurther (?:research|work|study|studies|investigation) (?:is|are|will be) (?:needed|required|necessary)\b",
+    r"\bwe cannot (?:rule out|exclude|guarantee)\b",
+    r"\bit is important to (?:note|emphasize|stress|point out)\b",
+    r"\bwe (?:only|merely) (?:evaluate|test|consider|study|use)\b",
+    r"\bthis does not (?:prove|imply|mean|guarantee) that\b",
+    r"\bwe believe (?:that )?(?:our|the proposed|this) (?:method|approach|framework|model)\b",
+]
+DEFENSIVE_ZH = ["我们并不声称", "本文并不声称", "并不意味着", "仅为初步", "只是初步", "有待进一步研究", "仍需进一步研究",
+                "需要进一步验证", "不能排除", "必须承认"]
+CAPTION_AD_EN = r"\b(clearly|superior|superiority|showcas\w*|comprehensive|crucial|remarkabl\w*|impressive|excellent)\b"
+CAPTION_AD_ZH = r"优越|显著优于|充分(证明|说明)|卓越|出色"
 # 单个破折号；数字之间的连接号（GB/T 7713.2—2022、2019—2024）不算
 SINGLE_DASH = r"(?<!—)(?<!\d)—(?!—)|(?<=\d)—(?![\d—])"
 SYMBOLS = r"[→✅✔✨🚀⚡🔥💡📌👉•]"
@@ -122,18 +140,61 @@ def read_text(path):
     return p.read_text(encoding="utf-8", errors="replace")
 
 
-def is_zh(text):
-    return len(re.findall(r"[\u4e00-\u9fff]", text)) >= len(re.findall(r"[A-Za-z]", text)) / 3
+def blank(m):
+    """Replace a match with spaces, keeping its newlines so line numbers survive."""
+    return "".join("\n" if c == "\n" else " " for c in m.group(0))
+
+
+TEX_MATH_ENVS = r"equation|align|gather|multline|eqnarray|math|displaymath|flalign|alignat"
+TEX_SKIP_ENVS = r"tabular\*?|tabularx|array|verbatim|lstlisting|minted|tikzpicture|algorithmic"
+
+
+def tex_visible(raw):
+    """Blank what a reader does not read as prose; return (text, caption_lines)."""
+    text = re.sub(r"(?<!\\)%[^\n]*", lambda m: " " * len(m.group(0)), raw)
+    text = re.sub(r"\\begin\{(" + TEX_MATH_ENVS + r")\*?\}.*?\\end\{\1\*?\}", blank, text, flags=re.S)
+    text = re.sub(r"\\begin\{(" + TEX_SKIP_ENVS + r")\}.*?\\end\{\1\}", blank, text, flags=re.S)
+    text = re.sub(r"\$\$.*?\$\$|\\\[.*?\\\]|\\\(.*?\\\)", blank, text, flags=re.S)
+    text = re.sub(r"(?<!\\)\$[^$]*?(?<!\\)\$", lambda m: "X" + blank(m)[1:], text, flags=re.S)
+    text = re.sub(r"\\(?:eq|auto|c|C)?ref\{[^}]*\}", lambda m: "1" + " " * (len(m.group(0)) - 1), text)
+    text = re.sub(r"\\(?:label|includegraphics(?:\[[^\]]*\])?|bibliography\w*|url|input|include)\{[^}]*\}", blank, text)
+    text = re.sub(r"\\(?:cite[tp]?\*?|citeauthor|citeyear)(?:\[[^\]]*\])*\{[^}]*\}", blank, text)
+    captions = set()
+    for m in re.finditer(r"\\caption(?:\[[^\]]*\])?\{", text):
+        depth, i = 1, m.end()
+        while i < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[i], 0)
+            i += 1
+        first = text[:m.start()].count("\n") + 1
+        captions.update(range(first, first + text[m.start():i].count("\n") + 1))
+    return text, captions
 
 
 def strip_markup(line):
     line = re.sub(r"`[^`]*`", "", line)
     line = re.sub(r"\$[^$]*\$", "", line)
-    return re.sub(r"\\cite\{[^}]*\}|\[[^\]]*\]\([^)]*\)", "", line)
+    line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)   # Markdown link: keep the visible text
+    line = re.sub(r"\\cite\w*\{[^}]*\}", "", line)
+    line = re.sub(r"\\(?:textbf|textit|emph|texttt|textsc|mathrm|underline)\{([^}]*)\}", r"\1", line)
+    line = re.sub(r"\\(?:sub)*section\*?\{([^}]*)\}|\\caption(?:\[[^\]]*\])?\{", r"\1", line)
+    line = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])?|\\(?:centering|small|footnotesize|par|noindent|item|hline|toprule|midrule|bottomrule)\b", "", line)
+    return line
+
+
+def is_zh(text):
+    return len(re.findall(r"[\u4e00-\u9fff]", text)) >= len(re.findall(r"[A-Za-z]", text)) / 3
+
+
+ABBREV = r"\b(?:Figs?|Eqs?|Secs?|Tabs?|Refs?|Apps?|Ch|No|vs|cf|al|resp|approx|Prof|Dr|e\.g|i\.e)\."
 
 
 def sentences(text, zh):
-    parts = re.split(r"(?<=[。！？；])" if zh else r"(?<=[.!?])\s+", text)
+    if zh:
+        parts = re.split(r"(?<=[。！？；])", text)
+    else:
+        guarded = re.sub(ABBREV, lambda m: m.group(0).replace(".", "\u2024"), text)
+        guarded = re.sub(r"(?<=\d)\.(?=\d)", "\u2024", guarded)
+        parts = [p.replace("\u2024", ".") for p in re.split(r"(?<=[.!?])\s+", guarded)]
     return [s.strip() for s in parts if len(s.strip()) > 1]
 
 
@@ -156,6 +217,82 @@ def heading(line):
     return None
 
 
+def para_text(para, zh):
+    """Join a paragraph's lines and keep a map from character offset to source line."""
+    sep = "" if zh else " "
+    text, starts = "", []
+    for n, t in para:
+        if text:
+            text += sep
+        starts.append((len(text), n))
+        text += t
+    return text, starts
+
+
+def line_at(starts, pos):
+    n = starts[0][1]
+    for off, ln in starts:
+        if off > pos:
+            break
+        n = ln
+    return n
+
+
+def check_paragraph(para, args, captions, add):
+    """Phrase and pattern checks on a whole paragraph, so line breaks do not hide them."""
+    zh = is_zh("".join(t for _, t in para))
+    body, starts = para_text(para, zh)
+    low = body.lower()
+    at = lambda m: line_at(starts, m.start())
+    first_line = para[0][0]
+    is_caption = (first_line in captions or
+                  re.match(r"^\s*(fig\.|figure|table|图|表)\s*[\dIVX]+", low) is not None)
+    if zh:
+        for ph in ZH_PHRASES:
+            for m in re.finditer(re.escape(ph), body):
+                add(at(m), "AI 痕迹", "套话 / AI 高频词", ph)
+        for ph in ZH_TONE:
+            for m in re.finditer(re.escape(ph), body):
+                add(at(m), "AI 痕迹", "表演式语气 / 客服腔", ph)
+        for rx, label in ZH_PATTERNS:
+            for m in re.finditer(rx, body):
+                add(at(m), "结构" if "维度" in label else "AI 痕迹", label, m.group(0)[:24])
+        for rx, label in ZH_VAGUE:
+            for m in re.finditer(rx, body):
+                add(at(m), "内容", label, m.group(0)[:16])
+        if args.genre in ("academic-zh", "report", "patent"):
+            for w in DEFENSIVE_ZH:
+                for m in re.finditer(re.escape(w), body):
+                    add(at(m), "内容", "防御性措辞？删去后读者会误解哪条结论，答不出就删（editing.md 8.6）", w)
+        if args.genre == "academic-zh":
+            for w in ACAD_ZH:
+                for m in re.finditer(re.escape(w), body):
+                    add(at(m), "文体", "论文套话 / 无度量修饰", w)
+            if is_caption and re.search(CAPTION_AD_ZH, body):
+                add(first_line, "文体", "图表题在做宣传：写图中直接支持的要点，不写评价词")
+    else:
+        for ph in EN_PHRASES:
+            for m in re.finditer(r"\b" + re.escape(ph) + r"\b", low):
+                add(at(m), "AI 痕迹", "AI-frequent phrase", ph)
+        for rx, group, label in EN_PATTERNS:
+            for m in re.finditer(rx, low):
+                add(at(m), group, label, m.group(0)[:30])
+        if args.genre == "academic-en":
+            for m in re.finditer(r"\b\w+n't\b|\b(it's|we're|they're|that's)\b", low):
+                add(at(m), "文体", "contraction", m.group(0))
+            for m in re.finditer(r"\b(proves?|guarantees?|clearly demonstrates?|establishes that)\b", low):
+                add(at(m), "内容", "claim stronger than evidence? (check the proposition type)", m.group(0))
+            for w in ACAD_EN:
+                for m in re.finditer(r"\b" + re.escape(w) + r"\b", low):
+                    add(at(m), "文体", "advertising word in title/abstract/caption?", w)
+            for rx in DEFENSIVE_EN:
+                for m in re.finditer(rx, low):
+                    add(at(m), "内容", "defensive wording? ask what a reader would misread without it (editing.md 8.6)", m.group(0)[:40])
+            if is_caption and re.search(CAPTION_AD_EN, low):
+                add(first_line, "文体", "caption advertises: state the point the figure supports, without evaluative words")
+    return zh, body
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("file")
@@ -164,7 +301,12 @@ def main():
     args = ap.parse_args()
     raw = read_text(args.file)
     hits = []  # (line, group, label, detail)
-    add = lambda n, g, label, d="": hits.append((n, g, label, d))
+    seen = set()
+
+    def add(n, g, label, d=""):
+        if (n, g, label, d) not in seen:
+            seen.add((n, g, label, d))
+            hits.append((n, g, label, d))
 
     for m in re.finditer(ARTIFACTS, raw):
         add(raw[:m.start()].count("\n") + 1, "内容", "工具标记残留", m.group(0)[:20])
@@ -172,9 +314,16 @@ def main():
         add(raw[:m.start()].count("\n") + 1, "排版", "不可见字符（U+202F / U+00A0 / U+200B）：换成普通空格")
         break
 
-    in_code, paragraphs, buf, en_words = False, [], [], []
+    captions = set()
+    is_tex = Path(args.file).suffix.lower() == ".tex"
+    if is_tex:
+        visible, captions = tex_visible(raw)
+    else:
+        visible = raw
+
+    in_code, paragraphs, buf = False, [], []
     heads, bullets, label_lines, dashes = [], [], [], []  # heads: (line, level, title, body_text)
-    for n, line in enumerate(raw.splitlines(), 1):
+    for n, line in enumerate(visible.splitlines(), 1):
         if line.strip().startswith("```"):
             in_code = not in_code
             continue
@@ -198,8 +347,11 @@ def main():
                 paragraphs.append(buf)
                 buf = []
             continue
+        if is_tex and n in captions and buf and buf[-1][0] not in captions:
+            paragraphs.append(buf)   # a caption is read on its own
+            buf = []
         text_first = not buf
-        buf.append((n, text))
+        buf.append((n, text.strip() if not is_zh(text) else text))
         if heads:
             heads[-1][3] += text + "\n"
         if re.match(r"^\s*([-*+]|\d+[.)])\s+", line):
@@ -207,20 +359,7 @@ def main():
         if re.match(r"^\s*([-*+]|\d+[.)])?\s*\*\*[^*]+\*\*\s*[:：]", line):
             label_lines.append(n)
         zh = is_zh(text)
-        low = text.lower()
         if zh:
-            for ph in ZH_PHRASES:
-                if ph in text:
-                    add(n, "AI 痕迹", "套话 / AI 高频词", ph)
-            for ph in ZH_TONE:
-                if ph in text:
-                    add(n, "AI 痕迹", "表演式语气 / 客服腔", ph)
-            for rx, label in ZH_PATTERNS:
-                for m in re.finditer(rx, text):
-                    add(n, "结构" if "维度" in label else "AI 痕迹", label, m.group(0)[:24])
-            for rx, label in ZH_VAGUE:
-                for m in re.finditer(rx, text):
-                    add(n, "内容", label, m.group(0)[:16])
             for rx, label in ZH_LINE_PATTERNS:
                 if (label != "段首无指代的评论句" or text_first) and re.search(rx, text):
                     add(n, "AI 痕迹", label)
@@ -236,38 +375,13 @@ def main():
                 add(n, "排版", "省略号不和『等』连用")
             if re.search(r"[！!]{2,}|[？?][！!][？?]", text):
                 add(n, "排版", "标点重复")
-        else:
-            en_words.extend(re.findall(r"[a-z']+", low))
-            for ph in EN_PHRASES:
-                if re.search(r"\b" + re.escape(ph) + r"\b", low):
-                    add(n, "AI 痕迹", "AI-frequent phrase", ph)
-            for rx, group, label in EN_PATTERNS:
-                for m in re.finditer(rx, low):
-                    add(n, group, label, m.group(0)[:30])
         if "——" in text or "—" in text:
             dashes.extend([n] * (text.count("——") + len(re.findall(SINGLE_DASH, text))))
         if text.count("**") >= 4:
             add(n, "AI 痕迹", "加粗过多")
         if re.search(SYMBOLS, text) and not re.match(r"^\s*[-*+]\s", line):
             add(n, "排版", "符号代替文字（→ ✅ • emoji）")
-        if args.genre == "academic-en" and not zh:
-            if re.search(r";\s+[a-z]", text):
-                add(n, "文体", "IEEE: prose semicolon")
-            if re.search(r"\b\w+n't\b|\b(it's|we're|they're|that's)\b", low):
-                add(n, "文体", "contraction")
-            for m in re.finditer(r"\b(proves?|guarantees?|clearly demonstrates?|establishes that)\b", low):
-                add(n, "内容", "claim stronger than evidence?", m.group(0))
-            for w in ACAD_EN:
-                if re.search(r"\b" + re.escape(w) + r"\b", low):
-                    add(n, "文体", "advertising word in title/abstract/caption?", w)
-            if re.match(r"^\s*(fig\.|figure|table)\s*[\dIVX]+", low) and re.search(r"clearly|superior|demonstrat|showcas|comprehensive|crucial|outperform", low):
-                add(n, "文体", "caption interprets instead of describing")
-        if args.genre == "academic-zh" and zh:
-            for w in ACAD_ZH:
-                if w in text:
-                    add(n, "文体", "论文套话 / 无度量修饰", w)
-            if re.match(r"^\s*(图|表)\s*\d", text) and re.search(r"证明|优越|显著|充分", text):
-                add(n, "文体", "图表题在下结论，改为描述内容")
+        low = text.lower()
         if args.genre == "report":
             for w in REPORT_ZH:
                 if w in text:
@@ -291,7 +405,15 @@ def main():
     if buf:
         paragraphs.append(buf)
 
-    body_all = "\n".join(t for p in paragraphs for _, t in p)
+    en_words = []
+    para_info = []  # (first line, zh, joined body)
+    for para in paragraphs:
+        zh, body = check_paragraph(para, args, captions, add)
+        para_info.append((para[0][0], zh, body))
+        if not zh:
+            en_words.extend(re.findall(r"[a-z']+", body.lower()))
+
+    body_all = "\n".join(b for _, _, b in para_info)
     total = max(units(body_all), 1)
 
     # 结构：标题
@@ -300,7 +422,7 @@ def main():
         if nxt and nxt[1] > level and not body.strip():
             continue  # 父标题直接接子标题
         zh = is_zh(body or title)
-        sc = len(sentences(re.sub(r"^\s*([-*+]|\d+[.)])\s+", "", body, flags=re.M), zh)) if body.strip() else 0
+        sc = len(sentences(re.sub(r"^\s*([-*+]|\d+[.)])\s+", "", body.replace("\n", " " if not zh else ""), flags=re.M), zh)) if body.strip() else 0
         if args.genre != "technical" and sc < 2 and (nxt or body.strip()):
             add(n, "结构", "小节正文不足两句：并入相邻段落或删去标题", title[:20])
         kids = []
@@ -341,16 +463,13 @@ def main():
     if tight >= 3 and spaced >= 3:
         add(0, "排版", "中英文之间的空格不统一", f"有空格 {spaced} 处，无空格 {tight} 处")
 
-    prose = [p for p in paragraphs if units("".join(t for _, t in p)) >= 15]
+    prose = [p for p in para_info if units(p[2]) >= 15 and p[0] not in captions]
     if prose:
-        first_text = prose[0][0][1]
+        first_line, _, first_text = prose[0]
         if re.search(ZH_OPENING, first_text) or re.search(EN_OPENING, first_text.lower()):
-            add(prose[0][0][0], "AI 痕迹", "背景式开头：换成造成问题的具体事实（专利、开题按惯例保留一句）")
+            add(first_line, "AI 痕迹", "背景式开头：换成造成问题的具体事实（专利、开题按惯例保留一句）")
 
-    for para in paragraphs:
-        body = "".join(t for _, t in para)
-        zh = is_zh(body)
-        first = para[0][0]
+    for first, zh, body in para_info:
         dims = re.findall(ZH_DIM, body) if zh else re.findall(EN_DIM, body.lower())
         if len(dims) >= 3:
             add(first, "结构", "维度切片：『从 A 层面…从 B 层面…』，改成按因果和主次组织", f"{len(dims)} 处")
@@ -358,15 +477,15 @@ def main():
         hedges = (sum(body.count(h) for h in ["可能", "也许", "或许", "似乎", "在一定程度上"]) if zh else
                   len(re.findall(r"\b(may|might|could|possibly|perhaps|somewhat|arguably|relatively)\b", body.lower())))
         if sl and hedges >= max(3, len(sl) // 2):
-            add(first, "内容", "限定语堆叠 / stacked hedges", f"{hedges} 处")
+            add(first, "内容", "限定语堆叠：观察照直说，只限定不确定的解释", f"{hedges} 处")
         if any(x > (60 if zh else 40) for x in sl):
             add(first, "可读性", "超长句 / very long sentence", f"最长 {max(sl)}")
 
     if not hits:
-        print("未发现常见问题。脚本只看表面模式；内容层（立场、证据、虚假平衡）仍需人工通读。")
+        print("未发现常见问题。脚本只看表面模式；论证、证据、句子职能和防御性写作仍需人工通读。")
         return
     order = {"内容": 0, "结构": 1, "AI 痕迹": 2, "文体": 3, "排版": 4, "可读性": 5}
-    print(f"{args.file}: {len(hits)} 处提示（逐条判断，不必全改；命中不代表是 AI 写的）")
+    print(f"{args.file}: {len(hits)} 处提示（逐条判断，不必全改；命中不代表是 AI 写的，也不代表写得不好）")
     for g in sorted({h[1] for h in hits}, key=lambda x: order.get(x, 9)):
         print(f"\n[{g}]")
         for n, _, label, detail in sorted((h for h in hits if h[1] == g), key=lambda h: h[0]):

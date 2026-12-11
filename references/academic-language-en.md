@@ -6,27 +6,31 @@
 
 ## 1. 立场：判断要敢下，强度和证据相称
 
-顶级电子工程期刊（每领域影响因子前五，1965–2015，Hyland & Jiang 2016）的实际情况 [实测]：
-- 每万词限定语（hedges）126、强调语（boosters）95、作者自称 86。"we"从 47 升到 71，"I"几乎为零。
-  电子工程是四个领域里唯一四类立场标记都在增加的。"硬科学不用限定语"不成立。
-- 最常用的限定语是 may，could 在增加；强调语以 show、must、establish、prove 为主，用在结果和证明上，不用在主观评价上。
-- 二语作者限定语种类少、断言更强（Hyland & Milton 1997）；中文期刊的英文摘要比英文期刊的限定语明显少（Hu & Cao 2011）[实测]。
-  所以中国作者常见的问题不是"太谨慎"，而是把中文语境里的笃定直接搬进英文。
+语料描述（顶级电子工程期刊，每领域影响因子前五，1965–2015，Hyland & Jiang 2016）[实测，描述性；具体频次本次未取得原表复核]：
+- 限定语、强调语和作者自称都常见，"we"的使用在增加，"I"几乎为零。"硬科学不用限定语"不成立。
+- 常用限定语是 may、could；强调语以 show、establish、prove 为主，用在结果和证明上，不用在主观评价上。
+- 二语作者限定语种类少、断言更强（Hyland & Milton 1997）；中文期刊的英文摘要比英文期刊的限定语少（Hu & Cao 2011）[实测]。
+这些是描述性统计，不是目标频率，也不能推出"每句最多一个限定语"或"中国作者必须多加限定"之类的配额。
+中国作者既可能把中文语境里的笃定直接搬进英文，也可能为了显得稳妥层层加 may、only、preliminary，把已经确立的发现写成猜测。两种都要查。
 
-动词强度阶梯（排序是综合判断 [推断]，各级用词有语料依据）：
+先判断命题类型，再选表达。同一个动词配不同的宾语和范围，强度完全不同，所以不用固定的动词强度阶梯：
 
-| 强度 | 用词 | 什么时候用 |
+| 命题类型 | 常见自然表达 | 真正要检查的 |
 |---|---|---|
-| 1 | may, could, might; is consistent with; appears to | 解释机制、推广到没测过的条件 |
-| 2 | suggest, indicate | 数据指向 X，但还有其他解释 |
-| 3 | show, find, observe, report | 从表或图里直接读出来的结果，实证结论默认用这一级 |
-| 4 | demonstrate, confirm, establish | 重复、受控或独立验证过；confirm 只在事先有预期时用 |
-| 5 | prove, guarantee | 只用于定理和确定性的界，不用于准确率 |
+| 定义、结构、算法操作 | is, consists of, computes, keeps | 定义是否完整，对象和时间是否准确 |
+| 已观测结果 | achieves, reduces, remains, we observe, we find, Table 2 shows | 比较对象、实验范围、分母和聚合口径 |
+| 被对照隔离的干预效果 | improves, increases, removes, contributes to | 干预是否真的被隔离，是否还有混杂 |
+| 对结果的机制解释 | suggests, indicates, is consistent with, may reflect | 证据能否识别该机制，有没有未排除的解释 |
+| 形式命题 | we prove, guarantees under …, implies | 假设、量词、证明与实际实现是否对齐 |
+| 未来应用或未测推广 | may enable, could extend to, remains to be tested | 愿景与当前结果是否明确分开 |
 
-- 限定语放在解释和推广上，强调语只放在论文真正确立的东西上（推出的界、经检验的差距）。一个论断最多一处限定。
+- 只限定不确定的部分：观察明确、解释不确定时拆开写，同一段里"结果明确、机制暂定"是正常的。
+- show、demonstrate 没有通用的种子数门槛；证明过的定理不改成"可能"，经验关联不写成因果。
+- "under the evaluated protocol"一类短语不是万能补丁，协议没定义清、对照缺失时，加它修不好问题。
 - 结果的说服力来自名词而不是形容词：动词后面跟一个可度量的名词（error、latency、parameters、PSNR），
   比名词前面加一个褒义形容词可信。
 - "significantly"只在做了统计检验时用，并写出是什么检验。
+- 更多改写卡（过度限定、预先申辩、自我降格、补丁式解释）见 [editing.md](editing.md) 第 8 节。
 
 ## 2. 时态和语态
 
@@ -87,6 +91,7 @@
 | respectively 误用 | 只在两个有序列表一一对应且相邻时用 | "Accuracy is 91.2% respectively on CIFAR-10" → 去掉 respectively |
 | which / that | 限制性用 that 不加逗号；非限制性用 ", which" | |
 | 过度断言 | 换成度量 | "completely solves overfitting" → "reduces the train–test gap from 9.0 to 2.3 points" |
+| 过度防御 | 观察直接说，只限定不确定的解释；删无比较含义的 only / merely | "These results may suggest that X could possibly help" → "X lowers the error on all three datasets (Table 2)" |
 
 自查顺序（每句朗读时依次问）：施动者是不是语法主语？主张是不是在第一个分句里？可数名词标了没有？这一段是否用了不止一个连接词？
 是不是一个数字或一个具名对象在承担说服？
@@ -104,7 +109,7 @@
 | 方法 | We use [组件] to [功能]. / The encoder maps x to z ∈ R^d.（定义用现在时） / We follow the protocol of [12]. | It is worth noting that …；The proposed method is composed of …（重复）；非顺序内容用 Firstly/Secondly |
 | 结果 | X achieves Y on D, compared with Y0 for the strongest baseline. / Table 2 shows … / Removing the module lowers Y by Z. | significantly outperforms（没有检验）；demonstrate the superiority of [HYPE]；remarkable/impressive performance [HYPE][L2]；fully prove |
 | 比较 | Compared with B, X reduces error by Y at equal parameters. / X matches B on D1 but trails it on D2. / Under the same training budget and data, … | our method is the best [L2]；surpasses all state-of-the-art methods；Under the premise of … [L2] |
-| 局限 | X was tested only on D; whether it holds for [其他领域] remains open. / The gain disappears when [条件]. / We did not evaluate [方面]. | Our method has some limitations.（没内容）[L2]；Due to the limit of space [L2] |
+| 局限 | X was tested on D; whether it holds for [其他领域] remains open. / The gain disappears when [条件]. / We did not evaluate [方面]. | Our method has some limitations.（没内容）[L2]；Due to the limit of space [L2]；We do not claim …（正文没有作出该主张时）；merely / only a preliminary …（没有新的范围信息） |
 | 意义与结论 | These results suggest that [与数据相称的结论]. / A practical consequence is that [部署层面的事实]. / Future work could test whether … | underscore the pivotal importance of [LLM]；opens a new era [HYPE]；provides valuable insights for the community；we will further study more deeply [L2] |
 | 衔接 | However / In contrast / Instead（转折）；Therefore / As a result（因果）；For example / In particular（举例）；This + 名词 | 连用 Moreover / Furthermore / In addition / Additionally；Besides [L2]；It is noteworthy that；Last but not least |
 
