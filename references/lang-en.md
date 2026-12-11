@@ -35,7 +35,7 @@ Do not use passive to hide who made a claim or a decision.
 
 ## Hedging and claims
 Calibrate, do not decorate. Get the object, scope and causal direction right first; then hedge only the part that is uncertain.
-- Overclaim: "proves", "clearly demonstrates", "guarantees", "significantly" (without a test), an observed association written as a cause
+- Overclaim: "proves" or "guarantees" without a proof or the stated conditions, "clearly demonstrates", "significantly" (without a test), an observed association written as a cause
 - Over-hedge: "may possibly suggest", "could potentially", "may" on a result the table states plainly, "only"/"merely" with no contrast
 - Calibrated: a plain verb for what was observed ("X reduces Y on D"), "suggests" or "is consistent with" for the explanation
 - A hedge does not fix a claim whose scope is wrong ("may generalize to every task"): narrow the scope instead.

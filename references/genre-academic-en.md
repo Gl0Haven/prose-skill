@@ -45,11 +45,13 @@ Details and sources for each are in academic-method.md section 3. Sentence-level
 - Each paragraph has one main job, typically 4–8 sentences; conditions, contrasts and results may serve that job together.
 
 ## Titles
-- State the method or the result in plain nouns. Nature Portfolio: 15 words or fewer, no punctuation or puns [G].
-  IEEE titles follow the venue template; still drop words the paper does not measure.
+- State the method or the result in plain nouns; no puns. Length and punctuation limits come from the venue card, not this file.
+  Drop words the paper does not measure.
 - AI tells: "X: A Novel Framework for Y", "Towards …", "Unlocking the Power of …", "Rethinking …: A Comprehensive …",
   "Leveraging … for Enhanced …". In one small study, ChatGPT-4.0 titles had colons in 100% of cases vs 30% of human titles,
   and were longer (median 16 vs 12.5 words) [M, n=50]. The template phrases themselves are unmeasured [A].
+- In the two examples below, the facts in the rewrite (parameter count, SNR condition, cross-dataset gain) are assumed to come
+  from the paper; a rewrite never adds them on its own.
 - Before: "DeepSig: A Novel Transformer-Based Framework for Robust and Efficient Modulation Recognition".
   After: "Modulation recognition with a 0.4M-parameter transformer under 5 dB SNR".
 - Before: "Towards Unlocking the Potential of Frequency Cues for Deepfake Detection".

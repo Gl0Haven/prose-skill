@@ -11,7 +11,7 @@ Commands:
                                           print what applies before drafting
     observe --scope G/V/S --lang L --src SRC --pref TEXT --doc DOC
             [--example TEXT] [--reason TEXT] [--except TEXT] [--rejected TEXT] [--promote]
-    observe --same O7 --doc DOC [--example TEXT] [--reason TEXT] [--rejected TEXT]
+    observe --same O7 --doc DOC [--src SRC] [--example TEXT] [--reason TEXT] [--rejected TEXT] [--promote]
                                           record one more piece of evidence for an observation
     promote O7 [--pref TEXT] [--supersedes R2] [--force]
                                           turn an observation into a rule
@@ -79,15 +79,42 @@ def migrate():
     lines, objs, legacy = load_obs()
     if not legacy:
         return
+    # The old version deleted an observation when promoting it and could then hand its ID to a
+    # new observation. A legacy observation whose ID a rule still cites is therefore a different
+    # preference: give it a fresh ID and mark the rule's citation as unresolvable.
+    rules = read_lines("rules.md")
+    cited = set()
+    for l in rules:
+        m = RULE_RX.match(strip_retired(l))
+        if m:
+            cited.update(re.findall(r"（(O\d+)）", m.group(5)))
+    legacy_ids = {oid for oid, *_ in legacy}
+    renamed, top = {}, max(all_ids("O"), default=0)
+    for o in objs.values():
+        if o.oid in legacy_ids and o.oid in cited:
+            top += 1
+            renamed[o.oid] = f"O{top}"
+            o.reason = one_line(f"{o.reason} 迁移时由 {o.oid} 改号：旧规则的依据也写作 {o.oid}，那是另一条已删除的观察")
+            o.oid = renamed[o.oid]
+    if renamed:
+        rules = [re.sub(r"（(O\d+)）", lambda m: f"（{m.group(1)}，旧版证据已丢失）" if m.group(1) in renamed else m.group(0), l)
+                 if l.startswith("- [R") else l for l in rules]
+        write_lines("rules.md", rules)
     for oid, src, ex, _ in legacy:
-        add_event(oid, NO_DOC, src, ex, "（从旧格式迁移）", "")
+        add_event(renamed.get(oid, oid), NO_DOC, src, ex, "（从旧格式迁移）", "")
     events = load_events()
     for i, o in objs.items():
-        if any(oid == o.oid for oid, *_ in legacy):
+        if o.oid in legacy_ids or o.oid in renamed.values():
             o.docs, o.n = recount(o.oid, events)
             lines[i] = o.line()
     write_lines("observations.md", lines)
     print(f"已把 {len(legacy)} 条旧格式观察迁移到新格式（证据见 evidence.md）。")
+    for old, new in renamed.items():
+        print(f"  {old} 与旧规则引用的编号冲突，已改为 {new}；规则里的 {old} 已标注\"旧版证据已丢失\"。")
+
+
+def strip_retired(line):
+    return re.sub(r"\s+〔停用.*〕\s*$", "", line)
 
 
 def read_lines(name):
@@ -215,13 +242,13 @@ def recount(oid, events):
 def add_event(oid, doc, src, example, reason, rejected):
     """Append one evidence event; identical replays are ignored. Returns the event id or None."""
     events = load_events()
-    key = (oid, doc, one_line(example), one_line(reason), one_line(rejected))
+    key = (oid, doc, src, one_line(example), one_line(reason), one_line(rejected))
     for e in events:
-        if (e[1], e[2], e[4], e[5], e[6]) == key:
+        if (e[1], e[2], e[3], e[4], e[5], e[6]) == key:
             return None
     eid = next_id("E")
     lines = read_lines("evidence.md")
-    lines.append(f"- [{eid}] {oid} doc={doc} src={src} | 例：{key[2]} | 理由：{key[3]} | 拒绝：{key[4]} | {today()}")
+    lines.append(f"- [{eid}] {oid} doc={doc} src={src} | 例：{key[3]} | 理由：{key[4]} | 拒绝：{key[5]} | {today()}")
     write_lines("evidence.md", lines)
     return eid
 
@@ -304,16 +331,31 @@ def cmd_observe(a):
         hit = next((o for o in objs.values() if o.oid == a.same), None)
         if not hit:
             sys.exit(f"找不到 {a.same}")
-        eid = add_event(hit.oid, doc_id(a), a.src or hit.src, a.example, a.reason, a.rejected)
+        src = a.src or hit.src
+        if src not in SOURCES:
+            sys.exit(f"--src 只能是 {', '.join(SOURCES)}")
+        eid = add_event(hit.oid, doc_id(a), src, a.example, a.reason, a.rejected)
+        events = load_events()
+        explicit = any(e[1] == hit.oid and e[3] == "explicit" for e in events)
         if eid is None:
             print(f"同一条证据已记录过，未重复计数（{hit.oid}）。")
-            return
-        hit.docs, hit.n = recount(hit.oid, load_events())
-        hit.date = today()
-        save_obs(lines, objs, legacy)
-        print(hit.line())
-        if hit.ready():
-            print(f"→ 已在 {hit.docs} 篇文稿中出现，可问作者是否升为规则（promote {hit.oid}）")
+        else:
+            hit.docs, hit.n = recount(hit.oid, events)
+            hit.date = today()
+            if explicit and hit.src != "explicit":
+                hit.src = "explicit"   # the author has now asked for it; earlier sources stay in evidence.md
+            save_obs(lines, objs, legacy)
+            print(hit.line())
+        if a.promote:
+            if not explicit:
+                print("--promote 只用于作者明确要求（--src explicit）的偏好；推断出的偏好先留在观察里。")
+            elif hit.status == "open":
+                promote(hit.oid, None, None, False)
+            else:
+                print(f"{hit.oid} 的状态是 {hit.status}，无需再升级。")
+        elif hit.ready():
+            why = "作者明确要求过" if hit.src == "explicit" else f"已在 {hit.docs} 篇文稿中出现"
+            print(f"→ {why}，可升为规则（promote {hit.oid}）")
         return
     if not (a.scope and a.pref and a.src):
         sys.exit("新观察需要 --scope、--src 和 --pref（另外请给 --doc 标明来自哪篇文稿）")
@@ -352,8 +394,11 @@ def promote(oid, pref_override, supersedes, force):
     if o.exc and "例外" not in pref:
         pref = f"{pref}（例外：{o.exc}）"
     rules = read_lines("rules.md")
+    # Validate everything before writing anything, so a failed call leaves no half-applied state.
+    if supersedes and active_rule_index(rules, supersedes) is None:
+        sys.exit(f"找不到生效中的 {supersedes}，未做任何改动。")
     for line in rules:
-        m = RULE_RX.match(re.sub(r"\s+〔停用.*〕\s*$", "", line))
+        m = RULE_RX.match(strip_retired(line))
         if m and m.group(2) == o.scope and m.group(3) == o.lang and norm_text(m.group(4).split("（例外")[0]) == norm_text(pref.split("（例外")[0]):
             if not force:
                 retired = "〔停用" in line
@@ -365,12 +410,14 @@ def promote(oid, pref_override, supersedes, force):
     while cut > 0 and not rules[cut - 1].strip():
         cut -= 1
     rules.insert(cut, rule)
+    if supersedes:
+        rules = retired_rules(rules, supersedes, f"被 {rid} 取代")
     write_lines("rules.md", rules)
     o.status = f"promoted:{rid}"
     save_obs(lines, objs, legacy)
     print(rule)
     if supersedes:
-        retire(supersedes, f"被 {rid} 取代")
+        print(f"已停用 {supersedes}（被 {rid} 取代）")
 
 
 def cmd_promote(a):
@@ -378,21 +425,32 @@ def cmd_promote(a):
     promote(a.oid, a.pref, a.supersedes, a.force)
 
 
-def retire(rid, reason):
-    rules = read_lines("rules.md")
+def active_rule_index(rules, rid):
     for i, line in enumerate(rules):
         if line.startswith("## 已停用"):
-            break
+            return None
         m = RULE_RX.match(line)
         if m and m.group(1) == rid:
-            del rules[i]
-            if not any(l.startswith("## 已停用") for l in rules):
-                rules += ["", "## 已停用"]
-            rules.append(f"{line}  〔停用 {today()}：{one_line(reason)}〕")
-            write_lines("rules.md", rules)
-            print(f"已停用 {rid}")
-            return
-    sys.exit(f"找不到生效中的 {rid}")
+            return i
+    return None
+
+
+def retired_rules(rules, rid, reason):
+    """Return a new rules list with rid moved to the retired section; the caller writes it."""
+    i = active_rule_index(rules, rid)
+    if i is None:
+        sys.exit(f"找不到生效中的 {rid}，未做任何改动。")
+    rules = list(rules)
+    line = rules.pop(i)
+    if not any(l.startswith("## 已停用") for l in rules):
+        rules += ["", "## 已停用"]
+    rules.append(f"{line}  〔停用 {today()}：{one_line(reason)}〕")
+    return rules
+
+
+def retire(rid, reason):
+    write_lines("rules.md", retired_rules(read_lines("rules.md"), rid, reason))
+    print(f"已停用 {rid}")
 
 
 def cmd_retire(a):

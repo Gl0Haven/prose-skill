@@ -78,7 +78,7 @@ python <技能目录>/scripts/profile.py observe --same O3 --doc thesis-ch2 --ex
 
 - 推断出的观察（user-edit、advisor、reviewer、exemplar）在两篇以上不同文稿里出现（docs≥2）时，在交付说明里用一句话问作者"要不要把这条记为规则"。
   作者同意才运行 `profile.py promote O编号`；作者改了措辞，用 `--pref` 写入改后的。
-- explicit 来源不必再问，见 2.2。
+- explicit 来源不必再问，见 2.2。已有的观察后来得到作者明确确认时，用 `observe --same O编号 --src explicit --doc … --promote` 直接升级。
 - 不同意就不升级；作者说这条不对，把观察的状态改为 `dropped`（直接编辑 observations.md）。
 - 观察升级后保留在 observations.md，状态写成 `promoted:R编号`，证据留在 evidence.md；编号永不复用。
 - 新规则取代旧规则：`promote O编号 --supersedes R旧编号`，旧规则自动停用并注明被谁取代。
@@ -108,7 +108,7 @@ python <技能目录>/scripts/profile.py observe --same O3 --doc thesis-ch2 --ex
 - 规则超过 40 条，或者每次读档案时规则明显互相重复：合并意思相同的条目，停用过时的，保留最具体、最新的写法。
 - 发现两条规则冲突：按"具体优先、新的优先"执行，并在交付说明里请作者裁定，裁定后停用输掉的那条。
 - 每次写入前，脚本把原文件备份到 `.backup/`，每个文件保留最近 20 份。
-- 旧版档案（没有 evidence.md、观察行没有 docs 和 status 字段）运行一次 `profile.py init` 补齐文件；旧观察在下次写入时自动迁移，旧的次数不代表跨文稿数，迁移后 docs 记为 1。
+- 旧版档案（没有 evidence.md、观察行没有 docs 和 status 字段）运行一次 `profile.py init` 补齐文件；旧观察在下次运行任何档案命令（包括 context、list）时自动迁移，迁移前备份；旧的次数不代表跨文稿数，迁移后 docs 记为 1。旧版升级时会删除观察并可能复用编号，迁移时与规则引用冲突的观察会改用新编号，规则里的旧引用标注"旧版证据已丢失"。
 
 ## 7. 边界
 

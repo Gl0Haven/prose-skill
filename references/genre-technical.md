@@ -32,12 +32,13 @@
 - 首行说做了什么：祈使句、具体、50 字符以内、不加句号；正文说为什么，以及没验证什么（Beams；Linux 内核要求先写促成改动的问题）[规范]。
 - 不写"更新代码""Update utils.py""修复问题"；不用 emoji；不用一串过去时的要点复述 diff（"Added…/Updated…/Improved…"）；
   "improved"后面要有度量。
+- 已知事实（来自作者）：加了梯度裁剪，阈值 1.0；学习率从 3e-4 改为 1e-4；4 卡训练约 3k 步时 loss 变 NaN，日志在 runs/0412；单卡未测。
 - 改前："Update train.py / - Added gradient clipping / - Modified learning rate / - Improved stability"
-- 改后："Clip gradient norm at 1.0 in train loop" + 空行 + "Loss went NaN around step 3k on the 4-GPU run (runs/0412).
-  Clipping fixes it; lr unchanged. Not checked on the single-GPU path."
+- 改后："Clip gradients at 1.0 and lower lr to 1e-4" + 空行 + "Loss went NaN around step 3k on the 4-GPU run (runs/0412).
+  Clipping and the lower lr fix it. Not checked on the single-GPU path."
 - PR 描述：先写问题和审阅者要做的决定，点名文件和计数，写清跑了什么、没跑什么；删掉空的模板小节。
   维护者对 AI 写的 PR 描述的主要抱怨是：冗长、复述代码里一眼能看到的细节、缺少理解改动所需的整体框架 [观察]。
-- AI 协助的提交按项目规则标注（Linux 内核用 `Assisted-by`，AI 不得代加 `Signed-off-by`）；本机提交按全局指令加 Co-Authored-By。
+- AI 协助的提交按项目规则标注（Linux 内核用 `Assisted-by`，AI 不得代加 `Signed-off-by`）；其他署名要求按所在项目的约定。
 
 ## 注释与 docstring
 - 注释说"为什么这样做"、单位、不变量和不显然的约束，不复述代码在做什么（`# Increment counter` 删掉）。
