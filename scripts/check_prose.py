@@ -149,13 +149,71 @@ TEX_MATH_ENVS = r"equation|align|gather|multline|eqnarray|math|displaymath|flali
 TEX_SKIP_ENVS = r"tabular\*?|tabularx|array|verbatim|lstlisting|minted|tikzpicture|algorithmic"
 
 
+def tex_scan(raw):
+    """One pass over TeX source that tracks backslashes, so the line break \\\\ (and \\\\[2pt])
+    is never read as the display-math opener \\[, and an escaped \\% or \\$ is not a comment or
+    math delimiter. Blanks comments and $...$, $$...$$, \\[...\\], \\(...\\); keeps newlines.
+    Returns (text, comment_only_lines)."""
+    out, i, n = list(raw), 0, len(raw)
+    comment_lines = {k + 1 for k, l in enumerate(raw.split("\n")) if re.match(r"^\s*%", l)}
+
+    def wipe(a, b, keep_first=None):
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = " "
+        if keep_first and b > a:
+            out[a] = keep_first
+
+    def find_close(start, closer):
+        """Index just past the closing delimiter, honouring escapes; n if unclosed."""
+        k = start
+        while k < n:
+            c = raw[k]
+            if c == "\\":
+                if raw.startswith(closer, k):
+                    return k + len(closer)
+                k += 2
+                continue
+            if closer[0] == "$" and raw.startswith(closer, k):
+                return k + len(closer)
+            k += 1
+        return n
+
+    while i < n:
+        c = raw[i]
+        if c == "\\":
+            nxt = raw[i + 1] if i + 1 < n else ""
+            if nxt and nxt in "[(":
+                j = find_close(i + 2, "\\]" if nxt == "[" else "\\)")
+                wipe(i, j)
+                i = j
+            else:
+                i += 2          # \\\\, \\%, \\$, \\{ or a command's first letter
+            continue
+        if c == "%":
+            j = raw.find("\n", i)
+            j = n if j < 0 else j
+            wipe(i, j)
+            i = j
+            continue
+        if c == "$":
+            if raw.startswith("$$", i):
+                j = find_close(i + 2, "$$")
+                wipe(i, j)
+            else:
+                j = find_close(i + 1, "$")
+                wipe(i, j, keep_first="X")
+            i = j
+            continue
+        i += 1
+    return "".join(out), comment_lines
+
+
 def tex_visible(raw):
-    """Blank what a reader does not read as prose; return (text, caption_lines)."""
-    text = re.sub(r"(?<!\\)%[^\n]*", lambda m: " " * len(m.group(0)), raw)
+    """Blank what a reader does not read as prose; return (text, caption_lines, comment_lines)."""
+    text, comment_lines = tex_scan(raw)
     text = re.sub(r"\\begin\{(" + TEX_MATH_ENVS + r")\*?\}.*?\\end\{\1\*?\}", blank, text, flags=re.S)
     text = re.sub(r"\\begin\{(" + TEX_SKIP_ENVS + r")\}.*?\\end\{\1\}", blank, text, flags=re.S)
-    text = re.sub(r"\$\$.*?\$\$|\\\[.*?\\\]|\\\(.*?\\\)", blank, text, flags=re.S)
-    text = re.sub(r"(?<!\\)\$[^$]*?(?<!\\)\$", lambda m: "X" + blank(m)[1:], text, flags=re.S)
     text = re.sub(r"\\(?:eq|auto|c|C)?ref\{[^}]*\}", lambda m: "1" + " " * (len(m.group(0)) - 1), text)
     text = re.sub(r"\\(?:label|includegraphics(?:\[[^\]]*\])?|bibliography\w*|url|input|include)\{[^}]*\}", blank, text)
     text = re.sub(r"\\(?:cite[tp]?\*?|citeauthor|citeyear)(?:\[[^\]]*\])*\{[^}]*\}", blank, text)
@@ -167,7 +225,7 @@ def tex_visible(raw):
             i += 1
         first = text[:m.start()].count("\n") + 1
         captions.update(range(first, first + text[m.start():i].count("\n") + 1))
-    return text, captions
+    return text, captions, comment_lines
 
 
 def strip_markup(line):
@@ -314,10 +372,10 @@ def main():
         add(raw[:m.start()].count("\n") + 1, "排版", "不可见字符（U+202F / U+00A0 / U+200B）：换成普通空格")
         break
 
-    captions = set()
+    captions, comment_lines = set(), set()
     is_tex = Path(args.file).suffix.lower() == ".tex"
     if is_tex:
-        visible, captions = tex_visible(raw)
+        visible, captions, comment_lines = tex_visible(raw)
     else:
         visible = raw
 
@@ -342,6 +400,8 @@ def main():
                 add(n, "结构", "英文标题全部首字母大写（按期刊模板判断）", h[1][:30])
             continue
         text = strip_markup(line)
+        if not text.strip() and n in comment_lines:
+            continue    # a comment-only line is invisible in TeX and does not end the paragraph
         if not text.strip():
             if buf:
                 paragraphs.append(buf)
