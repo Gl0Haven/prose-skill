@@ -89,11 +89,20 @@ prose 是一个按 Agent Skills 格式（SKILL.md 加参考文件和脚本）编
 
 ## 安装
 
-将本仓库克隆到所用代理工具的技能目录，下面以 Claude Code 为例；其他工具换成各自的技能目录即可。
+把本仓库克隆到所用工具的技能目录，目录名用 `prose`：
+
+| 工具 | 技能目录 |
+|---|---|
+| Claude Code | `~/.claude/skills/prose` |
+| Codex | `~/.agents/skills/prose`（已装在 `~/.codex/skills/` 的可以不动） |
+| Antigravity | `~/.gemini/config/skills/prose` |
+| 只给单个项目用（Codex、Antigravity） | `<项目根>/.agents/skills/prose` |
+
+以 Codex 为例，从本仓库的 **Code → HTTPS** 复制克隆地址，按提示粘贴。其他工具换掉目标路径：
 
 ```bash
 read -r -p 'Repository HTTPS URL: ' repo
-git clone -- "$repo" ~/.claude/skills/prose
+git clone -- "$repo" "$HOME/.agents/skills/prose"
 ```
 
 脚本只依赖 Python 3.8 及以上的标准库；读取 `.docx` 时需要额外安装 `python-docx`。
